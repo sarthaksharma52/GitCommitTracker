@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* Optional: custom global styles */
+body {
+  @apply bg-gray-100 text-gray-800;
+}
+
+button:disabled {
+  @apply opacity-70 cursor-not-allowed;
+}
