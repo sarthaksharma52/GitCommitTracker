@@ -1,12 +1,55 @@
-# React + Vite
+# Git Commit Tracker
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A React & Vite application that allows you to track GitHub repository commits and calculate average commits over a customizable period.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- Paste multiple GitHub repository links to fetch commit data.
+- Displays total commits and average commits over the last 7, 14, or 30 days.
+- Dynamic filtering by number of days.
+- Filter repositories by average commits below a given threshold.
+- Store and manage repository data locally with options to delete or clear all.
+- Global average commits calculation across all tracked repositories.
 
-## Expanding the ESLint configuration
+## Tech Stack
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+- **Frontend:** React.js, Vite, Bootstrap
+- **API:** GitHub REST API
+- **Storage:** Local Storage
+
+## Installation
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/sarthaksharma52/GitCommitTracker.git
+   cd GitCommitTracker
+Install dependencies:
+
+bash
+Copy code
+npm install
+Create a .env file in the root and add your GitHub token (optional but recommended to avoid rate limits):
+
+env
+Copy code
+VITE_GH_TOKEN=your_github_token_here
+Run the app:
+
+bash
+Copy code
+npm run dev
+Open http://localhost:5173 in your browser.
+
+Usage
+Paste GitHub repository links (one per line) in the textarea.
+
+Click Fetch Commits to retrieve data.
+
+Use Filter Days to adjust the commit calculation period.
+
+Set a threshold and click Filter by Avg Commits to see repositories with low activity.
+
+Delete or clear repositories as needed.
+
+License
+This project is licensed under the MIT License.
