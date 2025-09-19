@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from "react";
+import * as XLSX from "xlsx";
 
 function parseRepoLink(raw) {
   const s = raw.trim();
@@ -46,8 +47,8 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [globalError, setGlobalError] = useState("");
   const [filterDays, setFilterDays] = useState(7);
-  const [threshold, setThreshold] = useState("");
-  const [filteredRepos, setFilteredRepos] = useState(null);
+  const [avgThreshold, setAvgThreshold] = useState("");
+  const [filteredOnly, setFilteredOnly] = useState(false);
 
   const token = import.meta.env.VITE_GH_TOKEN || null;
 
@@ -74,7 +75,7 @@ export default function App() {
       const username = repoJson.owner?.login || owner;
       const defaultBranch = repoJson.default_branch || "main";
 
-      // Total commits
+      //Total commits
       const commitRes = await fetch(
         `https://api.github.com/repos/${owner}/${repo}/commits?per_page=1&sha=${defaultBranch}`,
         { headers }
@@ -93,7 +94,7 @@ export default function App() {
         }
       }
 
-      // Recent commits (store dates for dynamic avg)
+      //Recent commits
       const sinceDate = new Date();
       sinceDate.setDate(sinceDate.getDate() - 30);
       const since = sinceDate.toISOString();
@@ -143,6 +144,11 @@ export default function App() {
       .map((l) => l.trim())
       .filter((l) => l.length > 0);
 
+    if (linksArray.length === 0) {
+      setGlobalError("No valid links detected.");
+      return;
+    }
+
     setLoading(true);
     try {
       const results = await Promise.all(linksArray.map((l) => fetchForLink(l)));
@@ -165,10 +171,10 @@ export default function App() {
 
   const clearAll = () => {
     setData([]);
-    setFilteredRepos(null);
     localStorage.removeItem("repos");
   };
 
+  // Global avg
   const globalAvg = useMemo(() => {
     const valid = data
       .map((d) => calculateAvg(d.commitDates, filterDays))
@@ -179,16 +185,62 @@ export default function App() {
     return (sum / valid.length).toFixed(2);
   }, [data, filterDays]);
 
-  const applyThresholdFilter = () => {
-    const t = parseFloat(threshold);
-    if (isNaN(t)) return;
-    const filtered = data.filter(
-      (d) => parseFloat(calculateAvg(d.commitDates, filterDays)) < t
+  // Export Excel with style
+  const exportToExcel = () => {
+    const formattedData = data.map((item, idx) => {
+      const avg = calculateAvg(item.commitDates, filterDays);
+      return {
+        "S.No": idx + 1,
+        "📦 Repository": item.repo,
+        "👤 Owner": item.username ?? "N/A",
+        "🔗 Repo Link": item.repoLink,
+        "📊 Commits": item.commits,
+        [`📈 Avg Commits (last ${filterDays} days)`]: avg,
+      };
+    });
+
+    const worksheet = XLSX.utils.json_to_sheet(formattedData, { origin: "A2" });
+
+    // Add header row explicitly
+    XLSX.utils.sheet_add_aoa(
+      worksheet,
+      [["S.No", "📦 Repository", "👤 Owner", "🔗 Repo Link", "📊 Commits", `📈 Avg Commits (last ${filterDays} days)`]],
+      { origin: "A1" }
     );
-    setFilteredRepos(filtered);
+
+    // Column widths
+    worksheet["!cols"] = [
+      { wch: 5 },
+      { wch: 25 },
+      { wch: 20 },
+      { wch: 50 },
+      { wch: 12 },
+      { wch: 30 },
+    ];
+
+    // Hyperlinks
+    formattedData.forEach((item, idx) => {
+      const cellRef = XLSX.utils.encode_cell({ r: idx + 1, c: 3 });
+      if (worksheet[cellRef]) {
+        worksheet[cellRef].l = { Target: item["🔗 Repo Link"], Tooltip: "Open Repo" };
+      }
+    });
+
+    // Freeze header row
+    worksheet["!freeze"] = { xSplit: 0, ySplit: 1 };
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Repositories");
+
+    XLSX.writeFile(workbook, "GitHub_Repos.xlsx");
   };
 
-  const displayData = filteredRepos || data;
+  const displayData = filteredOnly
+    ? data.filter((item) => {
+        const avg = parseFloat(calculateAvg(item.commitDates, filterDays));
+        return !isNaN(avgThreshold) && avg < avgThreshold;
+      })
+    : data;
 
   return (
     <div className="container py-5">
@@ -197,6 +249,7 @@ export default function App() {
           GitHub Repo Commit Tracker
         </h1>
 
+        {/* Global Average */}
         <div className="alert alert-info text-center fw-semibold">
           🌍 Global Avg Commits (last {filterDays} days): {globalAvg}
         </div>
@@ -224,45 +277,47 @@ export default function App() {
           >
             Clear All
           </button>
+          <button
+            onClick={exportToExcel}
+            disabled={data.length === 0}
+            className="btn btn-success"
+          >
+            ⬇️ Export to Excel
+          </button>
         </div>
 
-        {/* Filters */}
+        {/* Filter Days */}
+        <div className="mb-3">
+          <label className="form-label fw-bold">Filter Days:</label>
+          <select
+            className="form-select"
+            value={filterDays}
+            onChange={(e) => setFilterDays(Number(e.target.value))}
+          >
+            <option value={7}>Last 7 days</option>
+            <option value={14}>Last 14 days</option>
+            <option value={30}>Last 30 days</option>
+          </select>
+        </div>
+
+        {/* Threshold Filter */}
         <div className="mb-3 d-flex gap-2 align-items-end">
           <div>
-            <label className="form-label fw-bold">Filter Days:</label>
-            <select
-              className="form-select"
-              value={filterDays}
-              onChange={(e) => setFilterDays(Number(e.target.value))}
-            >
-              <option value={7}>Last 7 days</option>
-              <option value={14}>Last 14 days</option>
-              <option value={30}>Last 30 days</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="form-label fw-bold">Avg Commits {"<"} Threshold:</label>
+            <label className="form-label fw-bold">Avg Commits &lt; Threshold:</label>
             <input
               type="number"
               className="form-control"
-              value={threshold}
-              onChange={(e) => setThreshold(e.target.value)}
               placeholder="Enter threshold"
+              value={avgThreshold}
+              onChange={(e) => setAvgThreshold(e.target.value)}
             />
           </div>
-
           <button
-            className="btn btn-warning mt-2"
-            onClick={applyThresholdFilter}
+            className="btn btn-warning"
+            onClick={() => setFilteredOnly(!filteredOnly)}
+            disabled={!avgThreshold}
           >
-            Apply Filter
-          </button>
-          <button
-            className="btn btn-outline-secondary mt-2"
-            onClick={() => setFilteredRepos(null)}
-          >
-            Clear Filter
+            {filteredOnly ? "Show All" : "Filter Low Avg"}
           </button>
         </div>
 
@@ -272,7 +327,7 @@ export default function App() {
 
         {displayData.length === 0 ? (
           <p className="text-muted text-center fst-italic">
-            No repositories to display.
+            No repositories added yet.
           </p>
         ) : (
           <div className="row g-4">
@@ -286,7 +341,8 @@ export default function App() {
 
                     {item.username && (
                       <p className="mb-1">
-                        👤 Owner: <span className="fw-semibold">{item.username}</span>
+                        👤 Owner:{" "}
+                        <span className="fw-semibold">{item.username}</span>
                       </p>
                     )}
 
