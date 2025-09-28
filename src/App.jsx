@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState } from "react";
 import * as XLSX from "xlsx";
 
 function parseRepoLink(raw) {
@@ -28,7 +28,6 @@ function parseRepoLink(raw) {
   return { owner, repo };
 }
 
-// 🔹 Helper: calculate average dynamically
 function calculateAvg(dates, filterDays) {
   if (!dates || dates.length === 0) return "0.00";
   const sinceDate = new Date();
@@ -39,11 +38,16 @@ function calculateAvg(dates, filterDays) {
 }
 
 export default function App() {
+  const [names, setNames] = useState("");
+  const [rollNumbers, setRollNumbers] = useState("");
+  const [className, setClassName] = useState("");
   const [repoLinks, setRepoLinks] = useState("");
+
   const [data, setData] = useState(() => {
     const saved = localStorage.getItem("repos");
     return saved ? JSON.parse(saved) : [];
   });
+
   const [loading, setLoading] = useState(false);
   const [globalError, setGlobalError] = useState("");
   const [filterDays, setFilterDays] = useState(7);
@@ -75,7 +79,7 @@ export default function App() {
       const username = repoJson.owner?.login || owner;
       const defaultBranch = repoJson.default_branch || "main";
 
-      //Total commits
+      // Total commits
       const commitRes = await fetch(
         `https://api.github.com/repos/${owner}/${repo}/commits?per_page=1&sha=${defaultBranch}`,
         { headers }
@@ -94,7 +98,7 @@ export default function App() {
         }
       }
 
-      //Recent commits
+      // Recent commits (30 days)
       const sinceDate = new Date();
       sinceDate.setDate(sinceDate.getDate() - 30);
       const since = sinceDate.toISOString();
@@ -134,28 +138,48 @@ export default function App() {
 
   const fetchCommits = async () => {
     setGlobalError("");
-    if (!repoLinks.trim()) {
-      setGlobalError("Please paste at least one GitHub repo link (one per line).");
+
+    const namesArr = names.split("\n").map((s) => s.trim()).filter(Boolean);
+    const rollsArr = rollNumbers.split("\n").map((s) => s.trim()).filter(Boolean);
+    const reposArr = repoLinks.split("\n").map((s) => s.trim()).filter(Boolean);
+
+    if (
+      namesArr.length === 0 ||
+      rollsArr.length === 0 ||
+      reposArr.length === 0 ||
+      !className.trim()
+    ) {
+      setGlobalError("⚠️ Please fill all fields properly.");
       return;
     }
 
-    const linksArray = repoLinks
-      .split("\n")
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0);
-
-    if (linksArray.length === 0) {
-      setGlobalError("No valid links detected.");
+    if (
+      namesArr.length !== rollsArr.length ||
+      namesArr.length !== reposArr.length
+    ) {
+      setGlobalError("⚠️ Names, Roll Numbers, and Repos count must match.");
       return;
     }
 
     setLoading(true);
     try {
-      const results = await Promise.all(linksArray.map((l) => fetchForLink(l)));
-      const updatedData = [...data, ...results];
+      const results = await Promise.all(reposArr.map((l) => fetchForLink(l)));
+
+      const combined = results.map((repo, i) => ({
+        name: namesArr[i],
+        roll: rollsArr[i],
+        className,
+        ...repo,
+      }));
+
+      const updatedData = [...data, ...combined];
       setData(updatedData);
       localStorage.setItem("repos", JSON.stringify(updatedData));
+
+      setNames("");
+      setRollNumbers("");
       setRepoLinks("");
+      setClassName("");
     } catch (err) {
       setGlobalError(err.message || "Unexpected error");
     } finally {
@@ -163,34 +187,14 @@ export default function App() {
     }
   };
 
-  const deleteRepo = (index) => {
-    const updatedData = data.filter((_, i) => i !== index);
-    setData(updatedData);
-    localStorage.setItem("repos", JSON.stringify(updatedData));
-  };
-
-  const clearAll = () => {
-    setData([]);
-    localStorage.removeItem("repos");
-  };
-
-  // Global avg
-  const globalAvg = useMemo(() => {
-    const valid = data
-      .map((d) => calculateAvg(d.commitDates, filterDays))
-      .map(parseFloat)
-      .filter((n) => !isNaN(n));
-    if (valid.length === 0) return "N/A";
-    const sum = valid.reduce((a, b) => a + b, 0);
-    return (sum / valid.length).toFixed(2);
-  }, [data, filterDays]);
-
-  // Export Excel with style
   const exportToExcel = () => {
     const formattedData = data.map((item, idx) => {
       const avg = calculateAvg(item.commitDates, filterDays);
       return {
         "S.No": idx + 1,
+        "👤 Name": item.name,
+        "🆔 Roll No": item.roll,
+        "🏫 Class": item.className,
         "📦 Repository": item.repo,
         "👤 Owner": item.username ?? "N/A",
         "🔗 Repo Link": item.repoLink,
@@ -201,16 +205,29 @@ export default function App() {
 
     const worksheet = XLSX.utils.json_to_sheet(formattedData, { origin: "A2" });
 
-    // Add header row explicitly
     XLSX.utils.sheet_add_aoa(
       worksheet,
-      [["S.No", "📦 Repository", "👤 Owner", "🔗 Repo Link", "📊 Commits", `📈 Avg Commits (last ${filterDays} days)`]],
+      [
+        [
+          "S.No",
+          "👤 Name",
+          "🆔 Roll No",
+          "🏫 Class",
+          "📦 Repository",
+          "👤 Owner",
+          "🔗 Repo Link",
+          "📊 Commits",
+          `📈 Avg Commits (last ${filterDays} days)`,
+        ],
+      ],
       { origin: "A1" }
     );
 
-    // Column widths
     worksheet["!cols"] = [
       { wch: 5 },
+      { wch: 20 },
+      { wch: 12 },
+      { wch: 12 },
       { wch: 25 },
       { wch: 20 },
       { wch: 50 },
@@ -218,21 +235,14 @@ export default function App() {
       { wch: 30 },
     ];
 
-    // Hyperlinks
-    formattedData.forEach((item, idx) => {
-      const cellRef = XLSX.utils.encode_cell({ r: idx + 1, c: 3 });
-      if (worksheet[cellRef]) {
-        worksheet[cellRef].l = { Target: item["🔗 Repo Link"], Tooltip: "Open Repo" };
-      }
-    });
-
-    // Freeze header row
-    worksheet["!freeze"] = { xSplit: 0, ySplit: 1 };
-
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Repositories");
-
     XLSX.writeFile(workbook, "GitHub_Repos.xlsx");
+  };
+
+  const clearAll = () => {
+    setData([]);
+    localStorage.removeItem("repos");
   };
 
   const displayData = filteredOnly
@@ -249,19 +259,90 @@ export default function App() {
           GitHub Repo Commit Tracker
         </h1>
 
-        {/* Global Average */}
-        <div className="alert alert-info text-center fw-semibold">
-          🌍 Global Avg Commits (last {filterDays} days): {globalAvg}
+        {/* Inputs */}
+        <div className="row g-3 mb-3">
+          <div className="col-md-6">
+            <textarea
+              className="form-control"
+              rows="5"
+              placeholder="Enter Names (one per line)"
+              value={names}
+              onChange={(e) => setNames(e.target.value)}
+            />
+          </div>
+          <div className="col-md-6">
+            <textarea
+              className="form-control"
+              rows="5"
+              placeholder="Enter Roll Numbers (one per line)"
+              value={rollNumbers}
+              onChange={(e) => setRollNumbers(e.target.value)}
+            />
+          </div>
         </div>
 
-        <textarea
-          className="form-control mb-3"
-          rows="5"
-          placeholder="Paste multiple GitHub repo links here (one per line)."
-          value={repoLinks}
-          onChange={(e) => setRepoLinks(e.target.value)}
-        />
+        <div className="mb-3">
+          <input
+            type="text"
+            className="form-control"
+            placeholder="Enter Class (same for all)"
+            value={className}
+            onChange={(e) => setClassName(e.target.value)}
+          />
+        </div>
 
+        <div className="mb-3">
+          <textarea
+            className="form-control"
+            rows="5"
+            placeholder="Enter GitHub Repo Links (one per line)"
+            value={repoLinks}
+            onChange={(e) => setRepoLinks(e.target.value)}
+          />
+        </div>
+
+        {/* Controls */}
+        <div className="row g-2 mb-3">
+          <div className="col-md-4">
+            <label className="form-label fw-bold">Filter Days:</label>
+            <select
+              className="form-select"
+              value={filterDays}
+              onChange={(e) => setFilterDays(Number(e.target.value))}
+            >
+              <option value={7}>7 Days</option>
+              <option value={14}>14 Days</option>
+              <option value={30}>30 Days</option>
+            </select>
+          </div>
+
+          <div className="col-md-4">
+            <label className="form-label fw-bold">
+              Avg Commits {"<"} Threshold:
+            </label>
+            <input
+              type="number"
+              className="form-control"
+              value={avgThreshold}
+              onChange={(e) => setAvgThreshold(e.target.value)}
+              placeholder="Enter threshold"
+            />
+          </div>
+
+          <div className="col-md-4 d-flex align-items-end">
+            <div className="form-check">
+              <input
+                type="checkbox"
+                className="form-check-input"
+                checked={filteredOnly}
+                onChange={(e) => setFilteredOnly(e.target.checked)}
+              />
+              <label className="form-check-label">Show Below Threshold</label>
+            </div>
+          </div>
+        </div>
+
+        {/* Buttons */}
         <div className="d-flex gap-2 mb-3">
           <button
             onClick={fetchCommits}
@@ -271,60 +352,24 @@ export default function App() {
             {loading ? "⏳ Fetching..." : "🔍 Fetch Commits"}
           </button>
           <button
-            onClick={clearAll}
-            disabled={loading || data.length === 0}
-            className="btn btn-outline-danger"
-          >
-            Clear All
-          </button>
-          <button
             onClick={exportToExcel}
             disabled={data.length === 0}
             className="btn btn-success"
           >
             ⬇️ Export to Excel
           </button>
-        </div>
-
-        {/* Filter Days */}
-        <div className="mb-3">
-          <label className="form-label fw-bold">Filter Days:</label>
-          <select
-            className="form-select"
-            value={filterDays}
-            onChange={(e) => setFilterDays(Number(e.target.value))}
-          >
-            <option value={7}>Last 7 days</option>
-            <option value={14}>Last 14 days</option>
-            <option value={30}>Last 30 days</option>
-          </select>
-        </div>
-
-        {/* Threshold Filter */}
-        <div className="mb-3 d-flex gap-2 align-items-end">
-          <div>
-            <label className="form-label fw-bold">Avg Commits &lt; Threshold:</label>
-            <input
-              type="number"
-              className="form-control"
-              placeholder="Enter threshold"
-              value={avgThreshold}
-              onChange={(e) => setAvgThreshold(e.target.value)}
-            />
-          </div>
           <button
-            className="btn btn-warning"
-            onClick={() => setFilteredOnly(!filteredOnly)}
-            disabled={!avgThreshold}
+            onClick={clearAll}
+            disabled={data.length === 0}
+            className="btn btn-danger"
           >
-            {filteredOnly ? "Show All" : "Filter Low Avg"}
+            ❌ Clear All
           </button>
         </div>
 
         {globalError && <p className="text-danger">{globalError}</p>}
 
-        <h2 className="h5 fw-bold mt-4 mb-3">📂 Stored Repositories</h2>
-
+        {/* Output */}
         {displayData.length === 0 ? (
           <p className="text-muted text-center fst-italic">
             No repositories added yet.
@@ -338,45 +383,23 @@ export default function App() {
                     <h3 className="h6 fw-bold text-primary mb-2">
                       📦 {item.repo}
                     </h3>
-
-                    {item.username && (
-                      <p className="mb-1">
-                        👤 Owner:{" "}
-                        <span className="fw-semibold">{item.username}</span>
-                      </p>
-                    )}
-
-                    <p className="mb-1 text-truncate">
+                    <p className="mb-1">👤 Name: {item.name}</p>
+                    <p className="mb-1">🆔 Roll No: {item.roll}</p>
+                    <p className="mb-1">🏫 Class: {item.className}</p>
+                    <p className="mb-1">👤 Owner: {item.username}</p>
+                    <p className="mb-1">
                       🔗{" "}
-                      <a
-                        href={item.repoLink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="link-primary"
-                      >
+                      <a href={item.repoLink} target="_blank" rel="noreferrer">
                         {item.repoLink}
                       </a>
                     </p>
-
                     <p className="fw-semibold text-success mb-1">
                       📊 Commits: {item.commits}
                     </p>
-
                     <p className="fw-semibold text-info mb-2">
                       📈 Avg Commits (last {filterDays} days):{" "}
                       {calculateAvg(item.commitDates, filterDays)}
                     </p>
-
-                    {item.error && (
-                      <p className="text-danger small">Error: {item.error}</p>
-                    )}
-
-                    <button
-                      onClick={() => deleteRepo(idx)}
-                      className="btn btn-sm btn-danger mt-2"
-                    >
-                      🗑️ Delete
-                    </button>
                   </div>
                 </div>
               </div>
