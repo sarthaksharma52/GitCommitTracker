@@ -40,7 +40,7 @@ function calculateAvg(dates, filterDays) {
 export default function App() {
   const [names, setNames] = useState("");
   const [rollNumbers, setRollNumbers] = useState("");
-  const [className, setClassName] = useState("");
+  const [classValue, setClassValue] = useState("");
   const [repoLinks, setRepoLinks] = useState("");
 
   const [data, setData] = useState(() => {
@@ -56,6 +56,7 @@ export default function App() {
 
   const token = import.meta.env.VITE_GH_TOKEN || null;
 
+  // Fetch repo details
   const fetchForLink = async (repoLink) => {
     try {
       const { owner, repo } = parseRepoLink(repoLink);
@@ -89,9 +90,7 @@ export default function App() {
         const linkHeader = commitRes.headers.get("Link");
         if (linkHeader) {
           const lastMatch = linkHeader.match(/page=(\d+)>;\s*rel="last"/);
-          if (lastMatch) {
-            commitsCount = parseInt(lastMatch[1], 10);
-          }
+          if (lastMatch) commitsCount = parseInt(lastMatch[1], 10);
         } else {
           const body = await commitRes.json().catch(() => null);
           commitsCount = Array.isArray(body) ? body.length : "Unknown";
@@ -136,6 +135,7 @@ export default function App() {
     }
   };
 
+  // Fetch commits for all repos
   const fetchCommits = async () => {
     setGlobalError("");
 
@@ -147,16 +147,13 @@ export default function App() {
       namesArr.length === 0 ||
       rollsArr.length === 0 ||
       reposArr.length === 0 ||
-      !className.trim()
+      !classValue.trim()
     ) {
       setGlobalError("⚠️ Please fill all fields properly.");
       return;
     }
 
-    if (
-      namesArr.length !== rollsArr.length ||
-      namesArr.length !== reposArr.length
-    ) {
+    if (namesArr.length !== rollsArr.length || namesArr.length !== reposArr.length) {
       setGlobalError("⚠️ Names, Roll Numbers, and Repos count must match.");
       return;
     }
@@ -168,7 +165,7 @@ export default function App() {
       const combined = results.map((repo, i) => ({
         name: namesArr[i],
         roll: rollsArr[i],
-        className,
+        classValue, // stored for Excel export
         ...repo,
       }));
 
@@ -179,7 +176,7 @@ export default function App() {
       setNames("");
       setRollNumbers("");
       setRepoLinks("");
-      setClassName("");
+      setClassValue(""); // clear input after storing
     } catch (err) {
       setGlobalError(err.message || "Unexpected error");
     } finally {
@@ -187,41 +184,36 @@ export default function App() {
     }
   };
 
+  // Export to Excel
   const exportToExcel = () => {
-    const formattedData = data.map((item, idx) => {
-      const avg = calculateAvg(item.commitDates, filterDays);
-      return {
-        "S.No": idx + 1,
-        "👤 Name": item.name,
-        "🆔 Roll No": item.roll,
-        "🏫 Class": item.className,
-        "📦 Repository": item.repo,
-        "👤 Owner": item.username ?? "N/A",
-        "🔗 Repo Link": item.repoLink,
-        "📊 Commits": item.commits,
-        [`📈 Avg Commits (last ${filterDays} days)`]: avg,
-      };
-    });
+    if (data.length === 0) return;
+
+    const formattedData = data.map((item, idx) => ({
+      "S.No": idx + 1,
+      "👤 Name": item.name,
+      "🆔 Roll No": item.roll,
+      "🏫 Class": item.classValue,
+      "📦 Repository": item.repo,
+      "👤 Owner": item.username ?? "N/A",
+      "🔗 Repo Link": item.repoLink,
+      "📊 Commits": item.commits,
+      [`📈 Avg Commits (last ${filterDays} days)`]: calculateAvg(item.commitDates, filterDays),
+    }));
 
     const worksheet = XLSX.utils.json_to_sheet(formattedData, { origin: "A2" });
 
-    XLSX.utils.sheet_add_aoa(
-      worksheet,
-      [
-        [
-          "S.No",
-          "👤 Name",
-          "🆔 Roll No",
-          "🏫 Class",
-          "📦 Repository",
-          "👤 Owner",
-          "🔗 Repo Link",
-          "📊 Commits",
-          `📈 Avg Commits (last ${filterDays} days)`,
-        ],
-      ],
-      { origin: "A1" }
-    );
+    const headers = [
+      "S.No",
+      "👤 Name",
+      "🆔 Roll No",
+      "🏫 Class",
+      "📦 Repository",
+      "👤 Owner",
+      "🔗 Repo Link",
+      "📊 Commits",
+      `📈 Avg Commits (last ${filterDays} days)`,
+    ];
+    XLSX.utils.sheet_add_aoa(worksheet, [headers], { origin: "A1" });
 
     worksheet["!cols"] = [
       { wch: 5 },
@@ -237,7 +229,10 @@ export default function App() {
 
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Repositories");
-    XLSX.writeFile(workbook, "GitHub_Repos.xlsx");
+
+    // Use classValue from first entry for filename
+    const fileName = `${data[0]?.classValue || "GITHUB_Repos"}.xlsx`;
+    XLSX.writeFile(workbook, fileName);
   };
 
   const clearAll = () => {
@@ -286,8 +281,8 @@ export default function App() {
             type="text"
             className="form-control"
             placeholder="Enter Class (same for all)"
-            value={className}
-            onChange={(e) => setClassName(e.target.value)}
+            value={classValue}
+            onChange={(e) => setClassValue(e.target.value)}
           />
         </div>
 
@@ -385,7 +380,7 @@ export default function App() {
                     </h3>
                     <p className="mb-1">👤 Name: {item.name}</p>
                     <p className="mb-1">🆔 Roll No: {item.roll}</p>
-                    <p className="mb-1">🏫 Class: {item.className}</p>
+                    <p className="mb-1">🏫 Class: {item.classValue}</p>
                     <p className="mb-1">👤 Owner: {item.username}</p>
                     <p className="mb-1">
                       🔗{" "}
